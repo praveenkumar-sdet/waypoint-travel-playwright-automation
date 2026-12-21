@@ -1,0 +1,2 @@
+# Waypoint QA guidance
+Use Cursor, Claude or GitHub Copilot to propose test coverage and review code; validate all suggestions. Use synthetic fixtures only. Prefer role/label selectors and web-first assertions, isolate each booking session, avoid fixed waits and verify server-side capacity, price and reservation state. Always report observed test runs and preserve traces for failure triage. This project is an AI-assisted personal portfolio demonstration, not employer code.

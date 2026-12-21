@@ -1,0 +1,13 @@
+import {test,before,after} from 'node:test';
+import assert from 'node:assert/strict';
+import {createServer} from './server.mjs';
+let server, base;
+before(async()=>{server=createServer();await new Promise(r=>server.listen(0,'127.0.0.1',r));base='http://127.0.0.1:'+server.address().port;});
+after(()=>new Promise(r=>server.close(r)));
+function client(){let cookie='';return async(path,method='GET',payload)=>{const r=await fetch(base+path,{method,headers:{cookie,'Content-Type':'application/json'},...(payload?{body:JSON.stringify(payload)}:{})});const h=r.headers.get('set-cookie');if(h)cookie=h.split(';')[0];return {status:r.status,data:await r.json()};};}
+const query='/api/flights?from=Hyderabad&to=Goa&date=2027-01-15&passengers=2';
+const payload={flightId:'wp102',passengers:2,name:'Demo Traveler',email:'traveler@example.test'};
+test('search inventory, capacity, price and sort',async()=>{const c=client();const a=await c(query);assert.equal(a.data.length,3);assert.equal(a.data.find(x=>x.id==='wp103').bookable,false);const b=await c(query+'&available=true&sort=price');assert.deepEqual(b.data.map(x=>x.id),['wp102','wp101']);assert.equal(b.data[0].total,180);});
+test('rejects invalid search and returns empty valid search',async()=>{const c=client();assert.equal((await c(query.replace('to=Goa','to=Hyderabad'))).status,400);assert.equal((await c(query.replace('passengers=2','passengers=7'))).status,400);assert.deepEqual((await c(query.replace('2027-01-15','2027-01-20'))).data,[]);});
+test('booking validation, capacity, confirmation and session isolation',async()=>{const c=client(),d=client();assert.equal((await c('/api/bookings','POST',{...payload,name:''})).status,400);assert.equal((await c('/api/bookings','POST',{...payload,flightId:'unknown'})).status,404);assert.equal((await c('/api/bookings','POST',{...payload,passengers:3})).status,409);const b=await c('/api/bookings','POST',payload);assert.equal(b.status,201);assert.equal(b.data.total,180);assert.equal(b.data.status,'Confirmed');assert.equal((await c(query)).data.find(x=>x.id==='wp102').seats,0);assert.equal((await c('/api/bookings')).data.length,1);assert.deepEqual((await d('/api/bookings')).data,[]);assert.equal((await d('/api/bookings/'+b.data.id+'/cancel','POST')).status,404);});
+test('cancellation is idempotent in effect and restores seats once',async()=>{const c=client();const b=await c('/api/bookings','POST',payload);const path='/api/bookings/'+b.data.id+'/cancel';assert.equal((await c(path,'POST')).data.status,'Cancelled');assert.equal((await c(query)).data.find(x=>x.id==='wp102').seats,2);assert.equal((await c(path,'POST')).status,409);assert.equal((await c(query)).data.find(x=>x.id==='wp102').seats,2);});
